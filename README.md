@@ -46,7 +46,9 @@ npm run dev
 - 설정: 이메일 코드만 사용(비밀번호·Google 끔), 약관 동의 기록 켬. 확인은 `clerk config pull`, 연결 점검은 `clerk doctor`.
 - 개발 인스턴스에서 `+clerk_test`가 들어간 이메일(예: `me+clerk_test@example.com`)은 메일이 실제로 가지 않고 코드 `424242`로 로그인된다.
 - 운영자 지정: 사용자가 바꿀 수 없는 `publicMetadata.role`을 쓴다. Clerk 대시보드 → Users → 사용자 → Metadata의 public에 `{"role":"admin"}`을 넣는다.
-- 출시 전: `clerk deploy`로 운영 인스턴스를 만들고 도메인을 연결한 뒤, Vercel 환경변수에 운영 키를 넣는다.
+- 운영 인스턴스는 `skatespot.vercel.app`으로 만들어져 있다. `vercel.app`에는 Clerk용 DNS를 추가할 수 없으므로 Clerk API를 `/__clerk`로 프록시한다(`src/proxy.ts`, `src/app/layout.tsx`). 키가 `pk_live_`로 시작할 때만 켜진다.
+- 전환: Vercel의 **Production** 환경변수 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`·`CLERK_SECRET_KEY`를 운영 키로 바꾸고 재배포한다. Preview와 로컬은 개발 키를 쓴다(운영 키는 localhost에서 동작하지 않는다). 개발 인스턴스의 회원과 `role: admin` 설정은 옮겨지지 않으므로 운영 인스턴스에서 다시 가입하고 지정한다.
+- 개발 인스턴스는 쿠키가 없는 HTML 요청을 clerk.accounts.dev로 리다이렉트해 링크 미리보기·검색 봇을 막는다. 그래서 `src/proxy.ts`는 Clerk 쿠키가 없는 페이지 요청을 그대로 통과시킨다. 서버에서 `auth()`를 쓰는 페이지를 추가하면 이 규칙도 고친다.
 
 ## 검사
 
@@ -88,6 +90,11 @@ node --experimental-strip-types --env-file=.env.local scripts/import-dailygrind.
 ```
 
 대표 사진 207장은 JPEG로 변환해 기존 비공개 Storage에 저장하고, 사진이 없는 11곳은 ‘사진 없음’ 안내 이미지를 사용한다. 설명에 원본 출처와 현장 확인 안내를 덧붙인다. 별도 import 작성자와 고정 ID를 사용하며, 같은 ID 또는 같은 이름·좌표가 이미 있으면 숨김 상태를 포함해 건너뛴다. 사진 처리에 실패하면 장소는 등록하지 않으며, 원인을 해결한 뒤 같은 명령으로 재시도할 수 있다. 사용자 등록 규칙과 DB 스키마는 그대로 사용한다.
+
+## 공유와 검색 노출
+
+- `/spot/[id]`는 공개 스팟의 내용과 제목·설명·OG 태그를 서버에서 렌더링한다. 공유 이미지는 `opengraph-image.ts`가 스팟 사진을 1200×630으로 잘라 만들고 10분만 캐시한다(PRD §9). 숨김·삭제된 스팟은 noindex이며 이미지도 404다.
+- `/sitemap.xml`은 공개 스팟 전체, `/robots.txt`는 크롤링 규칙이다. 기준 주소는 `NEXT_PUBLIC_SITE_URL`이고 없으면 `https://skatespot.vercel.app`이다. 도메인을 바꾸면 이 값을 설정한다.
 
 ## 즐겨찾기와 X-GAME PARK
 

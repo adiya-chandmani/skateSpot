@@ -1,6 +1,6 @@
 // Run: npm test
 import assert from "node:assert/strict";
-import { coordError, validateSpot, len, spotEmoji, mixColor, estimateMinutes, formatMinutes, routeLinks, roadMeters } from "./spot-rules.ts";
+import { coordError, validateSpot, len, spotEmoji, mixColor, estimateMinutes, formatMinutes, routeLinks, roadMeters, spotSummary } from "./spot-rules.ts";
 
 const base = {
   name: "  Seoul Forest Ledge ",
@@ -70,3 +70,10 @@ assert.match(links.kakaoApp, /^kakaomap:\/\/route\?sp=37.5,127&ep=37.3,127.1&by=
 assert.match(links.naverApp, /^nmap:\/\/route\/walk\?slat=37.5/);
 assert.match(links.kakaoWeb, /\/link\/by\/walk\/.+,37.5,127\/.+,37.3,127.1$/);
 assert.match(routeLinks("bus", { name: "x", lat: 37.3, lng: 127.1 }).kakaoWeb, /\/link\/to\/x,37.3,127.1$/);
+
+// link previews: no source block, URLs or empty fields; long text is cut
+assert.equal(
+  spotSummary({ types: ["street_spot"], description: "구성: 렛지, 계단\n바닥:\nhttps://youtu.be/x\n\n출처: DAILY GRIND\n\nhttps://a.b" }),
+  "STREET SPOTS · 구성: 렛지, 계단",
+);
+assert.equal([...spotSummary({ types: ["plaza"], description: "가".repeat(500) })].length, 150);

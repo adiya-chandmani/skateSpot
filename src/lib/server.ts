@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
@@ -97,7 +98,8 @@ export type PublicSpot = {
 
 export type SpotRow = PublicSpot & { created_by: string; visibility: string; photo_path: string };
 
-export async function getSpotRow(id: string): Promise<SpotRow | null> {
+/** Deduped per render, so metadata and page share one query. */
+export const getSpotRow = cache(async (id: string): Promise<SpotRow | null> => {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const { data } = await db
     .from("spots")
@@ -105,7 +107,7 @@ export async function getSpotRow(id: string): Promise<SpotRow | null> {
     .eq("id", id)
     .maybeSingle();
   return data;
-}
+});
 
 export async function notifyOperators(text: string) {
   // ponytail: one webhook (Slack/Discord-compatible) is enough for MVP alerts. Swap for email if needed.

@@ -14,7 +14,7 @@ import { distanceM, estimateMinutes, formatDistance, formatMinutes, LEVEL, roadM
 
 type Route = { distance: number; duration: number; path: [number, number][] };
 
-type Spot = {
+export type Spot = {
   id: string;
   name: string;
   description: string;
@@ -57,17 +57,19 @@ export type Docked = { map: any; kakao: any; onClose: () => void };
 
 /**
  * Spot detail. As a page it has its own location map; docked in the map panel it draws my
- * position and the route on the big map next to it instead.
+ * position and the route on the big map next to it instead. `initial` is the server-rendered
+ * public data; it is refetched once the session is known, to learn whether I own the spot.
  */
-export default function SpotDetail({ id, docked }: { id: string; docked?: Docked }) {
+export default function SpotDetail({ id, docked, initial }: { id: string; docked?: Docked; initial?: Spot }) {
   const router = useRouter();
   const L = (page: string, dock = strip(page)) => (docked ? dock : page);
   const session = useSession();
-  const [spot, setSpot] = useState<Spot | null>(null);
-  const [state, setState] = useState<"loading" | "ok" | "gone" | "error">("loading");
+  const [spot, setSpot] = useState<Spot | null>(initial ?? null);
+  const [state, setState] = useState<"loading" | "ok" | "gone" | "error">(initial ? "ok" : "loading");
   const [address, setAddress] = useState<string | null>(null);
   const [panel, setPanel] = useState<"none" | "report" | "delete" | "login">("none");
   const [msg, setMsg] = useState<string | null>(null);
+  const [shared, setShared] = useState(false);
   const [me, setMe] = useState<GeoResult | null>(null);
   // where routes were fetched from; only moves after 300m so following doesn't refetch every fix
   const [origin, setOrigin] = useState<GeoResult | null>(null);
@@ -141,7 +143,11 @@ export default function SpotDetail({ id, docked }: { id: string; docked?: Docked
     if (!dirOpen || !origin || !spot) return;
     let live = true;
     for (const kind of ["car", "walk"] as const)
-      api<{ route: Route | null }>(`/api/directions?mode=${kind}&from=${origin.lat},${origin.lng}&to=${spot.lat},${spot.lng}`)
+      // POST: my position must not end up in URLs, which servers log
+      api<{ route: Route | null }>("/api/directions", {
+        method: "POST",
+        body: JSON.stringify({ mode: kind, from: { lat: origin.lat, lng: origin.lng }, to: { lat: spot.lat, lng: spot.lng } }),
+      })
         .then((r) => live && setRoutes((rs) => ({ ...rs, [kind]: r.route })))
         .catch(() => live && setRoutes((rs) => ({ ...rs, [kind]: null })));
     return () => {
@@ -160,7 +166,7 @@ export default function SpotDetail({ id, docked }: { id: string; docked?: Docked
           .then((r) => setAddress(r.address))
           .catch(() => {});
       })
-      .catch((e: ApiError) => setState(e.status === 404 ? "gone" : "error"));
+      .catch((e: ApiError) => setState((s) => (e.status === 404 ? "gone" : s === "ok" ? s : "error")));
   }, [id]);
 
   useEffect(() => {
@@ -235,6 +241,20 @@ export default function SpotDetail({ id, docked }: { id: string; docked?: Docked
     map.setBounds(b, 60, 60, 60, left);
   }, [me, route, mode, dirOpen, spot, mapReady, follow, docked]);
 
+  /** Native share sheet where there is one, else copy the link. */
+  async function share() {
+    if (!spot) return;
+    const url = `${window.location.origin}/spot/${spot.id}`;
+    try {
+      if (navigator.share) return await navigator.share({ title: spot.name, url });
+      await navigator.clipboard.writeText(url);
+      setShared(true);
+      setTimeout(() => setShared(false), 2000);
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setMsg("링크를 공유하지 못했습니다. 주소창의 링크를 복사해 주세요.");
+    }
+  }
+
   async function remove() {
     try {
       await api(`/api/spots/${id}`, { method: "DELETE" });
@@ -292,6 +312,7 @@ export default function SpotDetail({ id, docked }: { id: string; docked?: Docked
   const hidden = spot.visibility === "hidden";
   const actions: { icon: IconName; label: string; onClick?: () => void; href?: string; danger?: boolean; blue?: boolean }[] = [
     { icon: "route", label: "길찾기", onClick: startDirections, blue: true },
+    ...(!hidden ? [{ icon: shared ? ("check" as const) : ("share" as const), label: shared ? "복사됨" : "공유", onClick: share }] : []),
     ...(spot.isOwner
       ? [
           ...(!hidden ? [{ icon: "pencil" as const, label: "수정", href: `/spot/${spot.id}/edit` }] : []),
@@ -332,11 +353,11 @@ export default function SpotDetail({ id, docked }: { id: string; docked?: Docked
           <h1 className={docked ? "text-title2 font-bold" : "text-large-title font-bold tracking-tight"}>{spot.name}</h1>
           <SpotMeta types={spot.types} />
         </header>
-        {/* phones: favorite bar + big tiles; desktop: one compact row (tiles first, favorite last) */}
-        <div className={L("flex flex-col gap-5 lg:flex-row-reverse lg:gap-2", "flex flex-col gap-2")}>
-        {!hidden && <div className={L("lg:w-40 lg:shrink-0", "order-last")}><FavoriteButton spotId={spot.id} /></div>}
+        {/* phones: favorite bar + big tiles; desktop: compact 44px rows */}
+        <div className={L("flex flex-col gap-5 lg:gap-2", "flex flex-col gap-2")}>
+        {!hidden && <div className={L("", "order-last")}><FavoriteButton spotId={spot.id} /></div>}
 
-        <div className={L("grid auto-cols-fr grid-flow-col gap-2 lg:flex-1", "grid auto-cols-fr grid-flow-col gap-2")}>
+        <div className={L("grid auto-cols-fr grid-flow-col gap-2", "grid auto-cols-fr grid-flow-col gap-2")}>
           {actions.map((a) => {
             const cls = `press flex items-center justify-center font-semibold ${docked ? "min-h-11 gap-1.5 rounded-[10px] text-headline" : "min-h-16 flex-col gap-1 rounded-xl text-caption lg:min-h-11 lg:flex-row lg:gap-1.5 lg:rounded-[10px] lg:text-headline"} ${a.blue ? "bg-directions text-white" : a.danger ? "bg-bg text-danger" : "bg-bg text-link"}`;
             return a.href ? (
@@ -354,6 +375,7 @@ export default function SpotDetail({ id, docked }: { id: string; docked?: Docked
         </div>
         </div>
 
+        <span className="sr-only" aria-live="polite">{shared ? "링크를 복사했습니다" : ""}</span>
         {msg && (
           <p role="alert" className="text-subhead text-danger">
             {msg}
@@ -447,7 +469,7 @@ export default function SpotDetail({ id, docked }: { id: string; docked?: Docked
             </div>
           </div>
           <p className="group-footer">
-            최종 수정 {new Date(spot.updated_at).toLocaleDateString("ko-KR")} · ‘공개됨’은 안전하거나 스케이트가 허용된 장소임을 뜻하지 않습니다.
+            최종 수정 {new Date(spot.updated_at).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })} · ‘공개됨’은 안전하거나 스케이트가 허용된 장소임을 뜻하지 않습니다.
           </p>
         </section>
       </div>

@@ -24,6 +24,21 @@ export function mixColor(spots: { types: string[] }[]) {
 
 export const typeLabel = (t: string) => SPOT_TYPES.find((x) => x.value === t)?.label ?? t;
 
+/** Absolute base for canonical, sitemap and share-preview URLs. */
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://skatespot.vercel.app").replace(/\/$/, "");
+
+/** One line for link previews and search results: kind + the description without sources, URLs and empty fields. */
+export function spotSummary(s: { types: string[]; description: string }) {
+  const body = s.description
+    .split(/\n\s*출처:/)[0]
+    .split("\n")
+    .map((l) => l.replace(/https?:\/\/\S+/g, "").trim())
+    .filter((l) => l && !/^[^:]{1,10}:$/.test(l))
+    .join(" · ");
+  const text = [...`${s.types.map(typeLabel).join(", ")} · ${body}`];
+  return text.length > 150 ? `${text.slice(0, 149).join("")}…` : text.join("");
+}
+
 // ponytail: bbox, not the real border. Good enough to keep MVP data in Korea.
 export const KOREA = { minLat: 33.0, maxLat: 38.9, minLng: 124.5, maxLng: 132.0 };
 // Kakao map level: 1 (closest) … 14 (farthest)

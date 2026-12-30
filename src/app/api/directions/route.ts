@@ -40,16 +40,11 @@ async function walk(from: Coord, to: Coord): Promise<Route | null> {
   return { distance: r.distance, duration: r.duration, path: thin(r.geometry.coordinates.map(([lng, lat]) => [lat, lng])) };
 }
 
-// GET ?from=lat,lng&to=lat,lng&mode=car|walk → { route } ; failure → { route: null } (client falls back to estimates)
-export async function GET(req: Request) {
-  const p = new URL(req.url).searchParams;
-  const parse = (v: string | null) => {
-    const [lat, lng] = (v ?? "").split(",").map(Number);
-    return { lat, lng };
-  };
-  const from = parse(p.get("from"));
-  const to = parse(p.get("to"));
+// POST { from, to, mode: car|walk } → { route } ; failure → { route: null } (client falls back to estimates).
+// POST, not GET: `from` is the user's position and must stay out of URL logs (PRD §9).
+export async function POST(req: Request) {
+  const { from, to, mode } = (await req.json().catch(() => null)) ?? {};
   if (coordError(from) || coordError(to)) return fail(400, "잘못된 좌표입니다.");
-  const route = p.get("mode") === "walk" ? await walk(from, to) : await car(from, to);
+  const route = mode === "walk" ? await walk(from, to) : await car(from, to);
   return Response.json({ route });
 }
